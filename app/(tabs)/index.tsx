@@ -1,98 +1,100 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { PrimaryButton } from '@/components/ui/primary-button';
+import { fetchBalances } from '@/lib/indexer/api';
+import { shortAddress } from '@/lib/utils/format';
+import { getActiveWalletMeta, useWalletStore } from '@/lib/wallet/store';
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const activeWallet = useWalletStore((s) => getActiveWalletMeta(s));
+  const address = activeWallet?.address;
+  const chain = activeWallet?.chain;
+  const lock = useWalletStore((s) => s.lock);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
+  const [balanceLine, setBalanceLine] = useState<string>('—');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!address || !chain) return;
+    void (async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const res = await fetchBalances({ chain, address });
+        const first = res.balances?.[0];
+        setBalanceLine(first ? `${first.amount} ${first.symbol ?? first.asset}` : '0');
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load balances');
+        setBalanceLine('—');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [address, chain]);
+
+  if (!activeWallet) {
+    return (
+      <ThemedView style={styles.container}>
+        <ThemedText>No wallet found.</ThemedText>
+        <View style={{ height: 12 }} />
+        <PrimaryButton title="Get started" onPress={() => router.replace('/(onboarding)')} />
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
+    );
+  }
+
+  return (
+    <ThemedView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.header}>
+          <ThemedText type="title">{activeWallet.name}</ThemedText>
+          <ThemedText style={{ opacity: 0.85 }}>{shortAddress(activeWallet.address)}</ThemedText>
+        </View>
+
+        <View style={styles.card}>
+          <ThemedText type="defaultSemiBold">Balances</ThemedText>
+          <ThemedText style={{ opacity: 0.9 }}>
+            {loading ? 'Loading…' : balanceLine}
+          </ThemedText>
+          {error ? <ThemedText style={{ opacity: 0.7 }}>{error}</ThemedText> : null}
+        </View>
+
+        <View style={styles.actions}>
+          <PrimaryButton title="Receive (QR)" onPress={() => router.push('/receive')} />
+          <PrimaryButton title="Send" onPress={() => router.push('/send')} />
+          <PrimaryButton title="Scan QR" onPress={() => router.push('/scan')} />
+          <PrimaryButton title="Wallets" onPress={() => router.push('/wallets')} />
+          <PrimaryButton
+            title="Lock"
+            onPress={() => {
+              lock();
+              router.replace('/(auth)/unlock');
+            }}
+          />
+        </View>
+
+        <ThemedText style={{ opacity: 0.7 }}>
+          Tip: Configure the Indexer base URL in `.env` using `EXPO_PUBLIC_TETHER_INDEXER_BASE_URL`.
         </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      </ScrollView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  container: { flex: 1, padding: 20 },
+  content: { gap: 16, paddingBottom: 24 },
+  header: { gap: 4 },
+  card: {
     gap: 8,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(120,120,120,0.35)',
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+  actions: { gap: 10 },
 });
